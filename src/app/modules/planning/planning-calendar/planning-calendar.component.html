@@ -1,0 +1,194 @@
+<div style="position:fixed; top:20px; left:50%; transform:translateX(-50%); background:#dc2626; color:white; padding:12px 24px; border-radius:30px; z-index:99999; font-weight:bold; box-shadow:0 10px 30px rgba(0,0,0,0.3); pointer-events:none" *ngIf="debugMessage">
+  🚀 {{ debugMessage }}
+</div>
+
+<div class="topbar">
+  <div>
+    <div class="topbar-title"><i class="bi bi-calendar-check"></i> Disponibilités & Planning</div>
+    <div class="topbar-subtitle">Planning hebdomadaire des médecins</div>
+  </div>
+  <div style="display:flex;gap:12px;align-items:center">
+    <select class="form-control" style="min-width:200px" [formControl]="medecinFilter">
+      <option value="">Tous les médecins</option>
+      <option *ngFor="let m of medecins" [value]="m.id">{{ m.nom }} {{ m.prenom }}</option>
+    </select>
+    <a routerLink="/medecins" class="btn btn-secondary">
+      <i class="bi bi-people"></i> Médecins
+    </a>
+  </div>
+</div>
+
+<div class="page-content">
+  <div class="card" style="height:700px">
+    <div class="content-loading-overlay" *ngIf="loading"></div>
+    <full-calendar #calendar 
+      [options]="calendarOptions" 
+      (dateClick)="handleDateClick($event)"
+      (select)="handleDateClick($event)"></full-calendar>
+  </div>
+</div>
+
+<!-- Unified Interactive Modal -->
+<div class="modal-backdrop" *ngIf="showModal" (click)="closeModal()">
+  <div class="modal" (click)="$event.stopPropagation()" [style.max-width]="activeModalState === 'menu' ? '460px' : '650px'">
+    
+    <!-- Header -->
+    <div class="modal-header">
+      <h2 *ngIf="activeModalState === 'menu'">Options pour le {{ selectedDateStr | date:'short' }}</h2>
+      <h2 *ngIf="activeModalState === 'booking'">📅 Réserver un Rendez-vous</h2>
+      <h2 *ngIf="activeModalState === 'availability'">🕒 Ajouter une Disponibilité</h2>
+      <h2 *ngIf="activeModalState === 'patient'">👤 Nouveau Patient</h2>
+      <button class="modal-close" (click)="closeModal()">&times;</button>
+    </div>
+
+    <div class="modal-body">
+      
+      <!-- MENU STATE -->
+      <div *ngIf="activeModalState === 'menu'" style="display: flex; flex-direction: column; gap: 12px;">
+        <button class="btn btn-secondary" (click)="viewAvailableDoctors()">
+          <i class="bi bi-eye"></i> Voir les médecins disponibles
+        </button>
+        <button class="btn btn-primary" (click)="openAvailability()">
+          <i class="bi bi-calendar-plus"></i> Ajouter une disponibilité médecin
+        </button>
+        <button class="btn btn-success" (click)="openBooking()">
+          <i class="bi bi-calendar-check"></i> Prendre un Rendez-vous
+        </button>
+      </div>
+
+      <!-- BOOKING STATE -->
+      <form *ngIf="activeModalState === 'booking'" [formGroup]="bookingForm" (ngSubmit)="submitBooking()">
+        <div class="form-group">
+          <label class="form-label">Rechercher un Patient <span class="required">*</span></label>
+          <div class="search-bar" style="position: relative;">
+            <i class="bi bi-search search-icon"></i>
+            <input [formControl]="searchControl" type="text" class="form-control" placeholder="Nom, CIN ou Prénom..." />
+            
+            <!-- Dropdown results -->
+            <div class="card" *ngIf="filteredPatients.length > 0" 
+                 style="position: absolute; top: 100%; left: 0; right: 0; z-index: 100; max-height: 200px; overflow-y: auto; margin-top: 4px; box-shadow: var(--shadow-lg);">
+              <div *ngFor="let p of filteredPatients" class="nav-item" style="color: var(--text); padding: 10px; border-bottom: 1px solid var(--border); transition: none; transform: none;"
+                   (click)="selectPatient(p)">
+                <div><strong>{{ p.nom | uppercase }} {{ p.prenom }}</strong> <small>({{ p.cin }})</small></div>
+              </div>
+            </div>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
+            <div *ngIf="selectedPatient" class="badge badge-success">
+              <i class="bi bi-check-circle-fill"></i> Sélectionné: {{ selectedPatient.nom }} {{ selectedPatient.prenom }}
+            </div>
+            <button type="button" class="btn btn-sm btn-secondary" (click)="activeModalState = 'patient'">
+              <i class="bi bi-person-plus"></i> + Nouveau Patient
+            </button>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Médecin <span class="required">*</span></label>
+            <select formControlName="medecin_id" class="form-control">
+              <option value="">-- Choisir --</option>
+              <option *ngFor="let m of medecins" [value]="m.id">Dr. {{ m.nom }}</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Date/Heure</label>
+            <input formControlName="date_heure" type="datetime-local" class="form-control" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Motif <span class="required">*</span></label>
+          <input formControlName="motif" type="text" class="form-control" placeholder="Consultation, Suivi..." />
+        </div>
+
+        <div class="modal-footer" style="padding: 12px 0 0;">
+          <button type="button" class="btn btn-secondary" (click)="activeModalState = 'menu'">Retour</button>
+          <button type="submit" class="btn btn-primary" [disabled]="bookingForm.invalid">✅ Réserver</button>
+        </div>
+      </form>
+
+      <!-- QUICK PATIENT STATE -->
+      <form *ngIf="activeModalState === 'patient'" [formGroup]="quickPatientForm" (ngSubmit)="submitQuickPatient()">
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Nom <span class="required">*</span></label>
+            <input formControlName="nom" type="text" class="form-control" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Prénom <span class="required">*</span></label>
+            <input formControlName="prenom" type="text" class="form-control" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">CIN <span class="required">*</span></label>
+            <input formControlName="cin" type="text" class="form-control" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Téléphone <span class="required">*</span></label>
+            <input formControlName="telephone" type="text" class="form-control" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Date de Naissance <span class="required">*</span></label>
+            <input formControlName="date_naissance" type="date" class="form-control" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Sexe <span class="required">*</span></label>
+            <select formControlName="sexe" class="form-control">
+              <option value="M">Masculin</option>
+              <option value="F">Féminin</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer" style="padding: 12px 0 0;">
+          <button type="button" class="btn btn-secondary" (click)="activeModalState = 'booking'">Annuler</button>
+          <button type="submit" class="btn btn-primary" [disabled]="quickPatientForm.invalid">💾 Créer & Sélectionner</button>
+        </div>
+      </form>
+
+      <!-- AVAILABILITY STATE -->
+      <form *ngIf="activeModalState === 'availability'" [formGroup]="availabilityForm" (ngSubmit)="submitAvailability()">
+        <div class="form-group">
+          <label class="form-label">Médecin <span class="required">*</span></label>
+          <select formControlName="medecin_id" class="form-control">
+            <option value="">-- Choisir --</option>
+            <option *ngFor="let m of medecins" [value]="m.id">Dr. {{ m.nom }}</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Jour de la semaine</label>
+            <select formControlName="jour_semaine" class="form-control">
+              <option [value]="1">Lundi</option>
+              <option [value]="2">Mardi</option>
+              <option [value]="3">Mercredi</option>
+              <option [value]="4">Jeudi</option>
+              <option [value]="5">Vendredi</option>
+              <option [value]="6">Samedi</option>
+              <option [value]="0">Dimanche</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Heure Début</label>
+            <input formControlName="heure_debut" type="time" class="form-control" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Heure Fin</label>
+            <input formControlName="heure_fin" type="time" class="form-control" />
+          </div>
+        </div>
+        <div class="modal-footer" style="padding: 12px 0 0;">
+          <button type="button" class="btn btn-secondary" (click)="activeModalState = 'menu'">Retour</button>
+          <button type="submit" class="btn btn-primary" [disabled]="availabilityForm.invalid">✅ Enregistrer</button>
+        </div>
+      </form>
+
+    </div>
+  </div>
+</div>
+
